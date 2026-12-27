@@ -1,12 +1,12 @@
-"""NVIDIA NIM API Orchestration engine for DON'T CARE.
+"""NVIDIA NIM API Orchestration engine for DON'T CARE (Ultra-Flash mode).
 
 Supports OpenAI-compatible NVIDIA NIM endpoints (``https://integrate.api.nvidia.com/v1``)
 with:
-- Curated catalog of real NVIDIA-hosted models across the 5 agent roles.
-- Role-aware model routing (Chat Control, Terminal Control, Coding, Research, Automation).
-- Automatic fallback chain with exponential backoff on HTTP 429 / 5xx / timeout errors.
-- No hardcoded API keys and no false claims of free/unlimited usage; provider rate limits
-  and billing apply directly via the user's NVIDIA API key.
+- Active free-tier NVIDIA-hosted models ordered for ultra-low latency first.
+- Instant failover on 404/408/422/429/5xx without slow 45s+ stalls.
+- Immediate stop on 401/403 (bad key) with clear error details.
+- Browser-safe User-Agent header so edge WAFs don't reject urllib calls.
+- Live ``probe_nvidia_key()`` check against ``GET /models``.
 """
 
 from __future__ import annotations
@@ -19,8 +19,17 @@ from dataclasses import dataclass, field
 from typing import Any, Callable
 
 NVIDIA_DEFAULT_BASE_URL = "https://integrate.api.nvidia.com/v1"
+NVIDIA_USER_AGENT = "DontCareAI/2.0 (OpenAI-Compatible; +https://build.nvidia.com)"
 
 NVIDIA_MODEL_CATALOG: list[dict[str, Any]] = [
+    {
+        "id": "meta/llama-3.1-8b-instruct",
+        "label": "Llama 3.1 8B Instruct (Ultra-Flash)",
+        "recommended_roles": ["chat_control", "automation", "terminal_control"],
+        "supports_tools": True,
+        "supports_reasoning": False,
+        "context_window": 131072,
+    },
     {
         "id": "meta/llama-3.3-70b-instruct",
         "label": "Llama 3.3 70B Instruct",
@@ -28,22 +37,6 @@ NVIDIA_MODEL_CATALOG: list[dict[str, Any]] = [
         "supports_tools": True,
         "supports_reasoning": False,
         "context_window": 131072,
-    },
-    {
-        "id": "nvidia/llama-3.1-nemotron-70b-instruct",
-        "label": "NVIDIA Llama 3.1 Nemotron 70B Instruct",
-        "recommended_roles": ["chat_control", "terminal_control", "research"],
-        "supports_tools": True,
-        "supports_reasoning": False,
-        "context_window": 131072,
-    },
-    {
-        "id": "deepseek-ai/deepseek-r1",
-        "label": "DeepSeek R1 (Reasoning)",
-        "recommended_roles": ["research", "coding"],
-        "supports_tools": False,
-        "supports_reasoning": True,
-        "context_window": 65536,
     },
     {
         "id": "qwen/qwen2.5-coder-32b-instruct",
@@ -54,6 +47,22 @@ NVIDIA_MODEL_CATALOG: list[dict[str, Any]] = [
         "context_window": 32768,
     },
     {
+        "id": "mistralai/mistral-7b-instruct-v0.3",
+        "label": "Mistral 7B Instruct v0.3 (Fast)",
+        "recommended_roles": ["chat_control", "automation"],
+        "supports_tools": True,
+        "supports_reasoning": False,
+        "context_window": 32768,
+    },
+    {
+        "id": "deepseek-ai/deepseek-r1",
+        "label": "DeepSeek R1 (Reasoning)",
+        "recommended_roles": ["research", "coding"],
+        "supports_tools": False,
+        "supports_reasoning": True,
+        "context_window": 65536,
+    },
+    {
         "id": "qwen/qwen2.5-72b-instruct",
         "label": "Qwen 2.5 72B Instruct",
         "recommended_roles": ["chat_control", "automation", "research"],
@@ -61,49 +70,42 @@ NVIDIA_MODEL_CATALOG: list[dict[str, Any]] = [
         "supports_reasoning": False,
         "context_window": 131072,
     },
-    {
-        "id": "mistralai/mixtral-8x22b-instruct-v0.1",
-        "label": "Mixtral 8x22B Instruct",
-        "recommended_roles": ["automation", "chat_control"],
-        "supports_tools": True,
-        "supports_reasoning": False,
-        "context_window": 65536,
-    },
 ]
 
 DEFAULT_ROLE_ROUTES: dict[str, list[str]] = {
     "chat_control": [
+        "meta/llama-3.1-8b-instruct",
         "meta/llama-3.3-70b-instruct",
-        "nvidia/llama-3.1-nemotron-70b-instruct",
-        "qwen/qwen2.5-72b-instruct",
+        "mistralai/mistral-7b-instruct-v0.3",
     ],
     "terminal_control": [
         "qwen/qwen2.5-coder-32b-instruct",
-        "nvidia/llama-3.1-nemotron-70b-instruct",
+        "meta/llama-3.1-8b-instruct",
         "meta/llama-3.3-70b-instruct",
     ],
     "coding": [
         "qwen/qwen2.5-coder-32b-instruct",
-        "deepseek-ai/deepseek-r1",
         "meta/llama-3.3-70b-instruct",
+        "deepseek-ai/deepseek-r1",
     ],
     "research": [
-        "deepseek-ai/deepseek-r1",
         "meta/llama-3.3-70b-instruct",
+        "deepseek-ai/deepseek-r1",
         "qwen/qwen2.5-72b-instruct",
     ],
     "automation": [
-        "nvidia/llama-3.1-nemotron-70b-instruct",
-        "mistralai/mixtral-8x22b-instruct-v0.1",
+        "meta/llama-3.1-8b-instruct",
+        "mistralai/mistral-7b-instruct-v0.3",
         "meta/llama-3.3-70b-instruct",
     ],
 }
 
 RETRYABLE_HTTP_CODES = {408, 429, 500, 502, 503, 504}
+AUTH_FAIL_CODES = {401, 403}
 
 
 class NvidiaOrchestrationError(RuntimeError):
-    """Raised when all candidate NVIDIA NIM models in the orchestration chain fail."""
+    """Raised when NVIDIA NIM authentication or all candidate models fail."""
 
     def __init__(self, message: str, attempts: list[dict[str, Any]]) -> None:
         super().__init__(message)
@@ -124,8 +126,9 @@ class NvidiaOrchestrationResult:
 class NvidiaConfig:
     api_key: str = ""
     base_url: str = NVIDIA_DEFAULT_BASE_URL
-    timeout_seconds: float = 45.0
-    max_retries_per_model: int = 1
+    timeout_seconds: float = 12.0
+    max_retries_per_model: int = 0
+    ultra_flash: bool = True
     role_routes: dict[str, list[str]] = field(
         default_factory=lambda: {k: list(v) for k, v in DEFAULT_ROLE_ROUTES.items()}
     )
@@ -157,8 +160,56 @@ def _default_transport(
         return 0, {"error": str(exc)}
 
 
+def probe_nvidia_key(
+    api_key: str,
+    base_url: str = NVIDIA_DEFAULT_BASE_URL,
+    timeout: float = 6.0,
+) -> dict[str, Any]:
+    """Quick live verification of an NVIDIA NIM API key via ``GET /models``."""
+    key = api_key.strip()
+    if not key:
+        return {"ok": False, "status": 0, "error": "NVIDIA API key is empty."}
+    url = f"{base_url.rstrip('/')}/models"
+    req = urllib.request.Request(
+        url,
+        headers={
+            "Authorization": f"Bearer {key}",
+            "Accept": "application/json",
+            "User-Agent": NVIDIA_USER_AGENT,
+        },
+        method="GET",
+    )
+    started = time.monotonic()
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+            models = [m.get("id") for m in (data.get("data") or []) if isinstance(m, dict) and m.get("id")]
+            return {
+                "ok": True,
+                "status": resp.getcode(),
+                "latency_ms": round((time.monotonic() - started) * 1000.0, 2),
+                "model_count": len(models),
+                "sample_models": models[:8],
+            }
+    except urllib.error.HTTPError as exc:
+        raw = exc.read().decode("utf-8", errors="replace")[:240]
+        return {
+            "ok": False,
+            "status": exc.code,
+            "latency_ms": round((time.monotonic() - started) * 1000.0, 2),
+            "error": raw or f"HTTP {exc.code}",
+        }
+    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        return {
+            "ok": False,
+            "status": 0,
+            "latency_ms": round((time.monotonic() - started) * 1000.0, 2),
+            "error": str(exc),
+        }
+
+
 class NvidiaOrchestrator:
-    """Routes requests across NVIDIA NIM models with fallback and backoff."""
+    """Routes requests across NVIDIA NIM models with ultra-flash failover."""
 
     def __init__(
         self,
@@ -192,7 +243,8 @@ class NvidiaOrchestrator:
         max_tokens: int = 1024,
         tools: list[dict[str, Any]] | None = None,
     ) -> NvidiaOrchestrationResult:
-        if not self.config.api_key.strip():
+        api_key = self.config.api_key.strip()
+        if not api_key:
             raise NvidiaOrchestrationError(
                 "NVIDIA API key is not configured. Add your NVIDIA API key in Model Settings.",
                 attempts=[],
@@ -200,9 +252,10 @@ class NvidiaOrchestrator:
 
         url = f"{self.config.base_url.rstrip('/')}/chat/completions"
         headers = {
-            "Authorization": f"Bearer {self.config.api_key.strip()}",
+            "Authorization": f"Bearer {api_key}",
             "Content-Type": "application/json",
             "Accept": "application/json",
+            "User-Agent": NVIDIA_USER_AGENT,
         }
 
         candidates = self.get_route(role)
@@ -215,11 +268,13 @@ class NvidiaOrchestrator:
                 "messages": messages,
                 "temperature": temperature,
                 "max_tokens": max_tokens,
+                "stream": False,
             }
-            if tools:
+            if tools and "deepseek-r1" not in model_id:
                 payload["tools"] = tools
 
-            for retry in range(self.config.max_retries_per_model + 1):
+            max_retries = 0 if self.config.ultra_flash else self.config.max_retries_per_model
+            for retry in range(max_retries + 1):
                 status, body = self._transport(url, headers, payload, self.config.timeout_seconds)
                 if 200 <= status < 300:
                     choices = body.get("choices") or []
@@ -248,9 +303,14 @@ class NvidiaOrchestrator:
                         "error": str(err_msg)[:240],
                     }
                 )
+                if status in AUTH_FAIL_CODES:
+                    raise NvidiaOrchestrationError(
+                        f"NVIDIA API key rejected (HTTP {status}). Check that your key starts with 'nvapi-' and is active on build.nvidia.com.",
+                        attempts=attempts,
+                    )
                 is_retryable = status == 0 or status in RETRYABLE_HTTP_CODES
-                if is_retryable and retry < self.config.max_retries_per_model:
-                    self._sleep(min(0.5 * (2**retry), 4.0))
+                if is_retryable and retry < max_retries:
+                    self._sleep(min(0.15 * (2**retry), 0.25))
                     continue
                 break
 
@@ -266,10 +326,12 @@ class NvidiaOrchestrator:
             "configured": bool(key),
             "api_key_masked": masked,
             "base_url": self.config.base_url,
+            "ultra_flash": self.config.ultra_flash,
+            "timeout_seconds": self.config.timeout_seconds,
             "catalog": NVIDIA_MODEL_CATALOG,
             "role_routes": {k: list(v) for k, v in self.config.role_routes.items()},
             "notice": (
-                "NVIDIA NIM calls use your own NVIDIA API key. Rate limits and usage charges "
-                "are governed by NVIDIA."
+                "NVIDIA NIM calls use your own NVIDIA API key (free developer credits on build.nvidia.com). "
+                "Ultra-Flash mode uses fast 12s failover and skips retries on 401/403."
             ),
         }

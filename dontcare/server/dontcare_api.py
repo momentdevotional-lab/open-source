@@ -37,6 +37,7 @@ from ..llm.model_profiles import (
 )
 from ..llm.nvidia_orchestrator import (
     NVIDIA_DEFAULT_BASE_URL,
+    probe_nvidia_key,
     NVIDIA_MODEL_CATALOG,
     NvidiaConfig,
     NvidiaOrchestrationError,
@@ -866,5 +867,78 @@ def create_dontcare_router(data_dir: Path) -> APIRouter:
             )
         except GoogleDriveError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    
+    # --- NVIDIA Live Probe & Chat Terminal Side Tab ---
+    class TerminalRunBody(BaseModel):
+        command: str
+        cwd: str = ""
+        timeout: float = 15.0
+
+    class NvidiaProbeBody(BaseModel):
+        api_key: str = ""
+        base_url: str = NVIDIA_DEFAULT_BASE_URL
+
+    @router.post("/providers/nvidia/probe")
+    async def nvidia_probe(
+        body: NvidiaProbeBody,
+        request: Request,
+        authorization: str | None = Header(default=None),
+    ) -> dict[str, Any]:
+        user = _require_user(authorization, request)
+        key = body.api_key.strip()
+        if not key:
+            ks = ProviderKeyStore(user.data_dir)
+            key = ks.get_key("nvidia")
+        return await asyncio.to_thread(probe_nvidia_key, key, body.base_url or NVIDIA_DEFAULT_BASE_URL)
+
+    @router.post("/terminal/run")
+    async def terminal_run(
+        body: TerminalRunBody,
+        request: Request,
+        authorization: str | None = Header(default=None),
+    ) -> dict[str, Any]:
+        import subprocess
+        import time as _t
+
+        user = _require_user(authorization, request)
+        cmd = body.command.strip()
+        if not cmd:
+            raise HTTPException(status_code=400, detail="Command cannot be empty.")
+        run_cwd = Path(body.cwd).expanduser() if body.cwd.strip() else user.data_dir
+        if not run_cwd.exists() or not run_cwd.is_dir():
+            run_cwd = user.data_dir
+        timeout = max(1.0, min(float(body.timeout or 15.0), 30.0))
+
+        def _exec() -> dict[str, Any]:
+            started = _t.monotonic()
+            try:
+                proc = subprocess.run(
+                    cmd,
+                    shell=True,
+                    cwd=str(run_cwd),
+                    capture_output=True,
+                    text=True,
+                    timeout=timeout,
+                )
+                return {
+                    "ok": proc.returncode == 0,
+                    "returncode": proc.returncode,
+                    "stdout": proc.stdout[-16000:],
+                    "stderr": proc.stderr[-8000:],
+                    "cwd": str(run_cwd),
+                    "duration_ms": round((_t.monotonic() - started) * 1000.0, 1),
+                }
+            except subprocess.TimeoutExpired as exc:
+                return {
+                    "ok": False,
+                    "returncode": -1,
+                    "stdout": (exc.stdout or "")[-8000:] if isinstance(exc.stdout, str) else "",
+                    "stderr": f"Command timed out after {timeout}s",
+                    "cwd": str(run_cwd),
+                    "duration_ms": round((_t.monotonic() - started) * 1000.0, 1),
+                }
+
+        return await asyncio.to_thread(_exec)
 
     return router

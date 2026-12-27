@@ -256,14 +256,14 @@ private fun ChooseProviderScreen(
         title = stringResource(R.string.provider_list_add_provider),
         onBack = onBack,
     ) {
-        // DON'T CARE quick presets: NVIDIA NIM + Local Models (Ollama)
+        // DON'T CARE quick presets: NVIDIA NIM (Ultra-Flash) + Cloudflare Workers AI + Ollama
         SettingsSection(
             header = "DON'T CARE Quick Presets",
-            footer = "Tap NVIDIA NIM to pre-fill https://integrate.api.nvidia.com/v1, or Ollama for local on-device / LAN models (no API key needed).",
+            footer = "NVIDIA NIM uses https://integrate.api.nvidia.com/v1 (free developer key starting with nvapi-). Cloudflare Workers AI uses your Account ID + API Token. Ollama runs locally.",
         ) {
             SettingsRow(
-                title = "NVIDIA NIM",
-                subtitle = "OpenAI-compatible · Llama 3.3, Qwen2.5-Coder, DeepSeek R1",
+                title = "NVIDIA NIM (Ultra-Flash)",
+                subtitle = "Free nvapi- key · Llama 3.1 8B, Llama 3.3 70B, Qwen2.5-Coder",
                 icon = Icons.Default.FlashOn,
                 iconColor = Color(0xFF76B900),
                 onClick = {
@@ -276,7 +276,38 @@ private fun ChooseProviderScreen(
                             appendV1 = false,
                             capability = com.openminis.app.data.model.VoiceProviderTemplate.Capability.BOTH,
                             baseURLMarkers = emptyList(),
-                            mockModels = emptyList(),
+                            mockModels = listOf(
+                                "meta/llama-3.1-8b-instruct",
+                                "meta/llama-3.3-70b-instruct",
+                                "qwen/qwen2.5-coder-32b-instruct",
+                                "deepseek-ai/deepseek-r1",
+                            ),
+                        ),
+                    )
+                },
+                showDivider = true,
+            )
+            SettingsRow(
+                title = "Cloudflare Workers AI",
+                subtitle = "Free tier · Replace {ACCOUNT_ID} in URL · @cf/meta/llama-3.1-8b",
+                icon = Icons.Default.Cloud,
+                iconColor = Color(0xFFF38020),
+                onClick = {
+                    onSelectVoiceTemplate(
+                        com.openminis.app.data.model.VoiceProviderTemplate(
+                            id = "cloudflare-workers-ai",
+                            name = "Cloudflare Workers AI",
+                            providerType = ProviderType.openAI,
+                            baseURL = "https://api.cloudflare.com/client/v4/accounts/YOUR_ACCOUNT_ID/ai/v1",
+                            appendV1 = false,
+                            capability = com.openminis.app.data.model.VoiceProviderTemplate.Capability.BOTH,
+                            baseURLMarkers = emptyList(),
+                            mockModels = listOf(
+                                "@cf/meta/llama-3.1-8b-instruct",
+                                "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+                                "@cf/qwen/qwen2.5-coder-32b-instruct",
+                                "@cf/deepseek-ai/deepseek-r1-distill-qwen-32b",
+                            ),
                         ),
                     )
                 },
@@ -871,6 +902,9 @@ private fun ColumnScope.OAuthConfigSection(
                                     ProviderType.xAI -> {
                                         val key = com.openminis.app.auth.XAIOAuthManager.login(context, pendingInstanceId, providerRepository)
                                         maskedToken = maskOAuthToken(key)
+                                    }
+                                    ProviderType.gemini -> {
+                                        throw IllegalStateException(dev.dontcare.cloud.GeminiSignIn.MISSING)
                                     }
                                     else -> {
                                         throw Exception("OAuth not yet implemented for ${providerType.displayName}")

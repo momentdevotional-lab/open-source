@@ -4,6 +4,7 @@ import { api, fileUrl } from "../api";
 import { AllowanceHeadsUp } from "../components/AllowanceWays";
 import { cloudRetryTarget } from "../cloud-retry";
 import { AvatarOptionsCard } from "../components/AvatarOptionsCard";
+import { ChatTerminalTab } from "../components/ChatTerminalTab";
 import { BrowserViewer } from "../components/BrowserViewer";
 import { MicButton, useDictation } from "../components/Dictation";
 import { ApprovalCard, ArtifactCard, BrowserCard, HandsCard, HoldCard, Notice, QuestionCard, ToolChip } from "../components/Cards";
@@ -34,6 +35,7 @@ export function ChatScreen({ drafts }: { drafts: Map<string, string> }) {
   const stream = state.streams[activeThread];
   const thread = threads.find((t) => t.id === activeThread);
   const [activityOpen, setActivityOpen] = useState(false);
+  const [terminalOpen, setTerminalOpen] = useState(false);
   // the browser card being watched (or driven) full-screen
   const [browserView, setBrowserView] = useState<string | null>(null);
   const name = profile?.name ?? "nanoMuse";
@@ -248,7 +250,7 @@ export function ChatScreen({ drafts }: { drafts: Map<string, string> }) {
               <Menu size={22} />
             </MuseRoundButton>
           }
-          trailing={<MoreMenu actions={[{ label: t("Coding agents"), onClick: () => setTab("coding") }]} />}
+          trailing={<MoreMenu actions={[{ label: t("Terminal"), onClick: () => setTerminalOpen(true) }, { label: t("Coding agents"), onClick: () => setTab("coding") }]} />}
           under={
             thread && thread.id !== "main" ? (
               thread.device ? (
@@ -267,6 +269,7 @@ export function ChatScreen({ drafts }: { drafts: Map<string, string> }) {
           }
         />
       </div>
+      <ChatTerminalTab open={terminalOpen} onClose={() => setTerminalOpen(false)} />
       {/* while reading older messages the top edge fades fully into the canvas, under the header */}
       <div aria-hidden className="list-fade-top pointer-events-none absolute inset-x-0 top-0 z-[5] h-20" style={{ opacity: scrolledUp ? 1 : 0 }} />
 

@@ -1,12 +1,15 @@
 package com.openminis.app.ui.settings
 
 import android.annotation.SuppressLint
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.webkit.CookieManager
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -30,6 +33,7 @@ import androidx.compose.material.icons.outlined.Cloud
 import androidx.compose.material.icons.outlined.Computer
 import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.OpenInBrowser
+import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.material3.AlertDialog
@@ -91,23 +95,68 @@ private data class WorkflowRoleItem(
     val title: String,
     val subtitle: String,
     val icon: ImageVector,
+    val defaultAppId: String,
+    val roleInstruction: String,
     val guarded: Boolean = false,
 )
 
 private val FIVE_WORKFLOW_ROLES = listOf(
-    WorkflowRoleItem("chat", "Chat & General Assistant", "Memory, routing & replies", Icons.Outlined.ChatBubbleOutline),
-    WorkflowRoleItem("coding", "Coding & Terminal", "Code edits, tests & shell", Icons.Outlined.Terminal, guarded = true),
-    WorkflowRoleItem("web_search", "Web Search & Research", "Live web docs & checks", Icons.Outlined.Public),
-    WorkflowRoleItem("computer_use", "Screen & Linux Control", "Live cursor & GUI actions", Icons.Outlined.Computer, guarded = true),
-    WorkflowRoleItem("automation", "Automation & Orchestrator", "Multi-step workflows", Icons.Outlined.AutoAwesome, guarded = true),
+    WorkflowRoleItem(
+        "chat",
+        "Chat & General Assistant",
+        "Memory, routing & replies",
+        Icons.Outlined.ChatBubbleOutline,
+        defaultAppId = "chatgpt",
+        roleInstruction = "Act as my helpful personal assistant. Answer clearly and concisely.",
+    ),
+    WorkflowRoleItem(
+        "coding",
+        "Coding & Terminal",
+        "Code edits, tests & shell",
+        Icons.Outlined.Terminal,
+        defaultAppId = "claude",
+        roleInstruction = "Act as a senior software engineer. Give exact, runnable code and commands.",
+        guarded = true,
+    ),
+    WorkflowRoleItem(
+        "web_search",
+        "Web Search & Research",
+        "Live web docs & checks",
+        Icons.Outlined.Public,
+        defaultAppId = "gemini",
+        roleInstruction = "Research accurately and summarize key facts with sources.",
+    ),
+    WorkflowRoleItem(
+        "computer_use",
+        "Screen & Linux Control",
+        "Live cursor & GUI actions",
+        Icons.Outlined.Computer,
+        defaultAppId = "claude",
+        roleInstruction = "Plan safe step-by-step Linux/desktop actions and wait before risky steps.",
+        guarded = true,
+    ),
+    WorkflowRoleItem(
+        "automation",
+        "Automation & Orchestrator",
+        "Multi-step workflows",
+        Icons.Outlined.AutoAwesome,
+        defaultAppId = "deepseek",
+        roleInstruction = "Break this task into clear, ordered steps and solve each step completely.",
+        guarded = true,
+    ),
 )
+
+private fun findAiApp(id: String): ConsumerAiApp =
+    CONSUMER_AI_APPS.firstOrNull { it.id == id } ?: CONSUMER_AI_APPS.first()
 
 /**
  * Native Android Don't Care AI 60/30/10 Electric Cobalt Blue hub card shown at the top of Settings:
  * - Direct consumer AI app connections: ChatGPT, Claude, Gemini, and DeepSeek (persistent WebView
  *   session OR launch the official installed Android app)
+ * - "Run Task via Connected App" dispatcher that builds a role-specific prompt, copies it to the
+ *   clipboard, and opens the role's assigned logged-in account (no fragile scraping or ToS bypass)
  * - Built-in Google Drive Cloud Storage dialog (Client ID/Secret, OAuth http://localhost, >24h auto-clean)
- * - 5-slot workflow role assignment
+ * - 5-slot workflow role assignment with per-role Connected App selector
  */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
@@ -122,7 +171,13 @@ fun DontCareWorkflowCard(
     val appPrefs = remember { context.getSharedPreferences(AI_APP_PREFS, Context.MODE_PRIVATE) }
 
     var activeWebApp by remember { mutableStateOf<ConsumerAiApp?>(null) }
+    var activeBanner by remember { mutableStateOf<String?>(null) }
     var linkedVersion by remember { mutableStateOf(0) }
+    var roleVersion by remember { mutableStateOf(0) }
+
+    var showRunDialog by remember { mutableStateOf(false) }
+    var selectedRole by remember { mutableStateOf(FIVE_WORKFLOW_ROLES.first()) }
+    var taskPrompt by remember { mutableStateOf("") }
 
     var showDriveDialog by remember { mutableStateOf(false) }
     var driveClientId by remember { mutableStateOf(drivePrefs.getString("client_id", "") ?: "") }
@@ -135,6 +190,21 @@ fun DontCareWorkflowCard(
     val outline = MaterialTheme.colorScheme.outline
     val fg = MaterialTheme.colorScheme.onSurface
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
+
+    fun assignedAppFor(role: WorkflowRoleItem): ConsumerAiApp {
+        val savedId = appPrefs.getString("role_app_${role.id}", role.defaultAppId) ?: role.defaultAppId
+        return findAiApp(savedId)
+    }
+
+    fun launchWithConnectedApp(role: WorkflowRoleItem, rawTask: String) {
+        val app = assignedAppFor(role)
+        val formatted = "[Don't Care AI · ${role.title}]\n${role.roleInstruction}\n\nTask:\n${rawTask.trim()}"
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        clipboard.setPrimaryClip(ClipData.newPlainText("Don't Care AI Task", formatted))
+        Toast.makeText(context, "Prompt copied — paste into ${app.label}", Toast.LENGTH_SHORT).show()
+        activeBanner = "Prompt copied — long-press the chat box & tap Paste"
+        activeWebApp = app
+    }
 
     Column(
         modifier = modifier
@@ -213,7 +283,10 @@ fun DontCareWorkflowCard(
                                 else ElectricCobalt.copy(alpha = 0.25f),
                                 RoundedCornerShape(12.dp),
                             )
-                            .clickable { activeWebApp = app }
+                            .clickable {
+                                activeBanner = null
+                                activeWebApp = app
+                            }
                             .padding(horizontal = 12.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -233,6 +306,30 @@ fun DontCareWorkflowCard(
                     }
                 }
             }
+        }
+
+        Spacer(Modifier.height(8.dp))
+
+        // Run Task via Connected App button
+        Button(
+            onClick = { showRunDialog = true },
+            colors = ButtonDefaults.buttonColors(containerColor = ElectricCobalt),
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.PlayArrow,
+                contentDescription = null,
+                tint = Color.White,
+                modifier = Modifier.size(18.dp),
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(
+                text = "Run Task via Connected App",
+                color = Color.White,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
         }
 
         Spacer(Modifier.height(8.dp))
@@ -283,6 +380,7 @@ fun DontCareWorkflowCard(
         Spacer(Modifier.height(12.dp))
 
         FIVE_WORKFLOW_ROLES.forEach { role ->
+            val assignedApp = remember(roleVersion) { assignedAppFor(role) }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -290,7 +388,8 @@ fun DontCareWorkflowCard(
                     .clip(RoundedCornerShape(14.dp))
                     .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.65f))
                     .clickable {
-                        if (role.id == "computer_use") onHandsClick() else onModelsClick()
+                        selectedRole = role
+                        showRunDialog = true
                     }
                     .padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -323,26 +422,111 @@ fun DontCareWorkflowCard(
                         color = muted,
                     )
                 }
-                if (role.guarded) {
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(999.dp))
-                            .background(Color(0x26F59E0B))
-                            .padding(horizontal = 7.dp, vertical = 2.dp),
-                    ) {
-                        Text(
-                            text = "Guarded",
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = Color(0xFFFBBF24),
-                        )
-                    }
+                // Per-role Connected App switcher pill
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(CobaltSoft)
+                        .border(1.dp, ElectricCobalt.copy(alpha = 0.35f), RoundedCornerShape(999.dp))
+                        .clickable {
+                            val idx = CONSUMER_AI_APPS.indexOfFirst { it.id == assignedApp.id }
+                            val next = CONSUMER_AI_APPS[(idx + 1) % CONSUMER_AI_APPS.size]
+                            appPrefs.edit().putString("role_app_${role.id}", next.id).apply()
+                            roleVersion += 1
+                            Toast.makeText(context, "${role.title} → ${next.label}", Toast.LENGTH_SHORT).show()
+                        }
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                ) {
+                    Text(
+                        text = "${assignedApp.label} ↻",
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = ElectricCobaltBright,
+                    )
                 }
             }
         }
     }
 
-    // Full-screen in-app WebView for direct ChatGPT / Claude / Gemini / DeepSeek account sign-in
+    // Run Task via Connected App dispatcher dialog
+    if (showRunDialog) {
+        val currentApp = remember(selectedRole, roleVersion) { assignedAppFor(selectedRole) }
+        AlertDialog(
+            onDismissRequest = { showRunDialog = false },
+            title = { Text("Run via ${currentApp.label}") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "Role: ${selectedRole.title} (tap app pill to switch)",
+                        fontSize = 12.sp,
+                        color = muted,
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        CONSUMER_AI_APPS.forEach { app ->
+                            val isSelected = app.id == currentApp.id
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(if (isSelected) ElectricCobalt else CobaltSoft)
+                                    .clickable {
+                                        appPrefs.edit().putString("role_app_${selectedRole.id}", app.id).apply()
+                                        roleVersion += 1
+                                    }
+                                    .padding(vertical = 7.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = app.label,
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (isSelected) Color.White else ElectricCobaltBright,
+                                )
+                            }
+                        }
+                    }
+                    OutlinedTextField(
+                        value = taskPrompt,
+                        onValueChange = { taskPrompt = it },
+                        label = { Text("What should ${currentApp.label} do?") },
+                        placeholder = { Text("e.g. Write a Python script to organize files") },
+                        minLines = 3,
+                        maxLines = 5,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Text(
+                        text = "Copies the formatted role prompt to your clipboard and opens your logged-in ${currentApp.label} account for 1-tap paste.",
+                        fontSize = 11.sp,
+                        color = muted,
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        if (taskPrompt.isNotBlank()) {
+                            val prompt = taskPrompt
+                            showRunDialog = false
+                            launchWithConnectedApp(selectedRole, prompt)
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = ElectricCobalt),
+                ) {
+                    Text("Copy & Open ${currentApp.label}")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showRunDialog = false }) {
+                    Text("Cancel")
+                }
+            },
+        )
+    }
+
+    // Full-screen in-app WebView for direct ChatGPT / Claude / Gemini / DeepSeek account sign-in & use
     activeWebApp?.let { app ->
         Dialog(
             onDismissRequest = { activeWebApp = null },
@@ -393,6 +577,22 @@ fun DontCareWorkflowCard(
                             },
                         ) {
                             Text("Done", color = ElectricCobaltBright, fontWeight = FontWeight.Bold)
+                        }
+                    }
+
+                    activeBanner?.let { banner ->
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(CobaltSoft)
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                        ) {
+                            Text(
+                                text = banner,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = ElectricCobaltBright,
+                            )
                         }
                     }
 

@@ -62,9 +62,21 @@ PROVIDER_CATALOG: dict[str, dict[str, Any]] = {
         "key_prefix": "nvapi-",
         "api_base": "https://integrate.api.nvidia.com/v1",
         "models": [
+            {"id": "meta/llama-3.1-8b-instruct", "label": "Llama 3.1 8B (Ultra-Flash)", "supports_tools": True},
             {"id": "meta/llama-3.3-70b-instruct", "label": "Llama 3.3 70B Instruct", "supports_tools": True},
+            {"id": "qwen/qwen2.5-coder-32b-instruct", "label": "Qwen 2.5 Coder 32B", "supports_tools": True},
             {"id": "deepseek-ai/deepseek-r1", "label": "DeepSeek R1", "supports_reasoning": True},
-            {"id": "nvidia/llama-3.1-nemotron-70b-instruct", "label": "Nemotron 70B", "supports_tools": True},
+        ],
+    },
+    "cloudflare": {
+        "label": "Cloudflare Workers AI",
+        "key_prefix": "",
+        "api_base": "https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/v1",
+        "models": [
+            {"id": "@cf/meta/llama-3.1-8b-instruct", "label": "Llama 3.1 8B (CF Flash)", "supports_tools": True},
+            {"id": "@cf/meta/llama-3.3-70b-instruct-fp8-fast", "label": "Llama 3.3 70B Fast (CF)", "supports_tools": True},
+            {"id": "@cf/qwen/qwen2.5-coder-32b-instruct", "label": "Qwen 2.5 Coder 32B (CF)", "supports_tools": True},
+            {"id": "@cf/deepseek-ai/deepseek-r1-distill-qwen-32b", "label": "DeepSeek R1 32B (CF)", "supports_reasoning": True},
         ],
     },
     "groq": {
