@@ -181,8 +181,7 @@ export const ChatTerminalTab = React.memo(function ChatTerminalTab({
                   type="button"
                   onClick={() => {
                     void navigator.clipboard.writeText(
-                      [entry.stdout, entry.stderr].filter(Boolean).join("
-"),
+                      [entry.stdout, entry.stderr].filter(Boolean).join("\n"),
                     );
                     setCopiedId(entry.id);
                     window.setTimeout(() => setCopiedId(null), 1200);

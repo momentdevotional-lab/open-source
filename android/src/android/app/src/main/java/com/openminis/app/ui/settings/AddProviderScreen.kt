@@ -277,10 +277,10 @@ private fun ChooseProviderScreen(
                             capability = com.openminis.app.data.model.VoiceProviderTemplate.Capability.BOTH,
                             baseURLMarkers = emptyList(),
                             mockModels = listOf(
-                                "meta/llama-3.1-8b-instruct",
-                                "meta/llama-3.3-70b-instruct",
-                                "qwen/qwen2.5-coder-32b-instruct",
-                                "deepseek-ai/deepseek-r1",
+                                com.openminis.app.data.model.LLMModel("meta/llama-3.1-8b-instruct", "Llama 3.1 8B Instruct", "nvidia-nim", contextWindow = 131072, supportsReasoning = false),
+                                com.openminis.app.data.model.LLMModel("meta/llama-3.3-70b-instruct", "Llama 3.3 70B Instruct", "nvidia-nim", contextWindow = 131072, supportsReasoning = false),
+                                com.openminis.app.data.model.LLMModel("qwen/qwen2.5-coder-32b-instruct", "Qwen2.5 Coder 32B", "nvidia-nim", contextWindow = 32768, supportsReasoning = false),
+                                com.openminis.app.data.model.LLMModel("deepseek-ai/deepseek-r1", "DeepSeek R1", "nvidia-nim", contextWindow = 131072, supportsReasoning = true),
                             ),
                         ),
                     )
@@ -303,10 +303,10 @@ private fun ChooseProviderScreen(
                             capability = com.openminis.app.data.model.VoiceProviderTemplate.Capability.BOTH,
                             baseURLMarkers = emptyList(),
                             mockModels = listOf(
-                                "@cf/meta/llama-3.1-8b-instruct",
-                                "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
-                                "@cf/qwen/qwen2.5-coder-32b-instruct",
-                                "@cf/deepseek-ai/deepseek-r1-distill-qwen-32b",
+                                com.openminis.app.data.model.LLMModel("@cf/meta/llama-3.1-8b-instruct", "Llama 3.1 8B (Workers AI)", "cloudflare-workers-ai", contextWindow = 131072, supportsReasoning = false),
+                                com.openminis.app.data.model.LLMModel("@cf/meta/llama-3.3-70b-instruct-fp8-fast", "Llama 3.3 70B FP8 (Workers AI)", "cloudflare-workers-ai", contextWindow = 128000, supportsReasoning = false),
+                                com.openminis.app.data.model.LLMModel("@cf/qwen/qwen2.5-coder-32b-instruct", "Qwen2.5 Coder 32B (Workers AI)", "cloudflare-workers-ai", contextWindow = 32768, supportsReasoning = false),
+                                com.openminis.app.data.model.LLMModel("@cf/deepseek-ai/deepseek-r1-distill-qwen-32b", "DeepSeek R1 Distill (Workers AI)", "cloudflare-workers-ai", contextWindow = 131072, supportsReasoning = true),
                             ),
                         ),
                     )
