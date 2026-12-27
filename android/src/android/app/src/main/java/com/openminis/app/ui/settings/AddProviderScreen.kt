@@ -228,29 +228,14 @@ private fun providerIcon(type: ProviderType): Pair<ImageVector, Color> = when (t
 /** Returns available credential types per provider. */
 private fun availableCredentials(type: ProviderType): List<ProviderCredential> {
     return when (type) {
-        ProviderType.openRouter -> listOf(ProviderCredential.apiKey, ProviderCredential.oauth)
-        // nanoMuse: the Claude sign-in only on a build that carries Anthropic's identifier; the
-        // public build has none, so it offers the API key alone (#373)
-        ProviderType.anthropic ->
-            if (dev.dontcare.cloud.ClaudeSignIn.available) listOf(ProviderCredential.apiKey, ProviderCredential.oauth)
-            else listOf(ProviderCredential.apiKey)
-        ProviderType.openAI -> listOf(ProviderCredential.apiKey, ProviderCredential.oauth)
-        // nanoMuse: Gemini OAuth only when Google Cloud Desktop OAuth credentials are configured
-        // (public builds ship zero embedded secrets and offer AI Studio API key alone).
-        ProviderType.gemini ->
-            if (dev.dontcare.cloud.GeminiSignIn.available) listOf(ProviderCredential.apiKey, ProviderCredential.oauth)
-            else listOf(ProviderCredential.apiKey)
-        // xAI Grok primarily targets SuperGrok / X Premium+ OAuth, but also
-        // offers a plain API key path (api.x.ai). Mirror OpenAI's pattern
-        // of exposing both so users on tiers without OAuth API access can
-        // still configure manually.
+        // Don't Care AI: Always offer direct OAuth account login FIRST; API key stays right below as fallback.
+        ProviderType.openAI -> listOf(ProviderCredential.oauth, ProviderCredential.apiKey)
+        ProviderType.anthropic -> listOf(ProviderCredential.oauth, ProviderCredential.apiKey)
+        ProviderType.gemini -> listOf(ProviderCredential.oauth, ProviderCredential.apiKey)
+        ProviderType.openRouter -> listOf(ProviderCredential.oauth, ProviderCredential.apiKey)
         ProviderType.xAI -> listOf(ProviderCredential.oauth, ProviderCredential.apiKey)
-        // [T-kimi-oauth] Primary target is the Coding Plan device-code
-        // sign-in; a manual Moonshot API key remains available.
         ProviderType.kimiCode -> listOf(ProviderCredential.oauth, ProviderCredential.apiKey)
-        // [T-android-provider-type-parity] Responses API instances authenticate
-        // exactly like OpenAI ones (API key, or a Codex OAuth login).
-        ProviderType.openAIResponses -> listOf(ProviderCredential.apiKey, ProviderCredential.oauth)
+        ProviderType.openAIResponses -> listOf(ProviderCredential.oauth, ProviderCredential.apiKey)
         // Undrivable types: an API key is the only thing worth showing, and the
         // screen never offers them for creation anyway.
         ProviderType.antigravity,
@@ -421,12 +406,12 @@ private fun ChooseCredentialScreen(
             credentials.forEachIndexed { index, credential ->
                 val (title, description, icon) = when (credential) {
                     ProviderCredential.apiKey -> Triple(
-                        stringResource(R.string.provider_list_api_key),
+                        "Use API Key Instead",
                         apiKeyDescription(providerType),
                         Icons.Default.Key,
                     )
                     ProviderCredential.oauth -> Triple(
-                        "OAuth",
+                        "Sign in with Account (OAuth)",
                         oauthDescription(providerType),
                         Icons.Default.Person,
                     )
