@@ -43,6 +43,7 @@ from ..llm.nvidia_orchestrator import (
     NvidiaOrchestrator,
 )
 from ..oauth.manager import OAuthAccountManager, OAuthError
+from ..cloud_storage.google_drive import GoogleDriveError, GoogleDriveStore
 
 
 class RegisterBody(BaseModel):
@@ -142,6 +143,37 @@ class CursorTelemetryBody(BaseModel):
     window_title: str | None = None
     app_name: str | None = None
 
+
+
+
+class GDriveCredentialsBody(BaseModel):
+    client_id: str = ""
+    client_secret: str = ""
+    redirect_uri: str = "http://localhost"
+    credentials_json: str | dict[str, Any] | None = None
+
+
+class GDriveStartBody(BaseModel):
+    redirect_uri: str | None = None
+
+
+class GDriveExchangeBody(BaseModel):
+    code: str
+    state: str = ""
+    redirect_uri: str | None = None
+
+
+class GDriveSettingsBody(BaseModel):
+    auto_clean_local: bool
+
+
+class GDriveOffloadBody(BaseModel):
+    local_path: str
+
+
+class GDriveDownloadBody(BaseModel):
+    file_id: str
+    filename: str
 
 class NvidiaKeyBody(BaseModel):
     api_key: str
@@ -695,5 +727,144 @@ def create_dontcare_router(data_dir: Path) -> APIRouter:
             "latency_ms": result.latency_ms,
             "attempts": result.attempts,
         }
+
+
+    # ── Google Drive Cloud Storage Sync & .gguf Model Vault ─────────────────
+    @router.get("/gdrive/status")
+    async def gdrive_status(
+        request: Request,
+        authorization: str | None = Header(default=None),
+    ) -> dict[str, Any]:
+        user = _require_user(authorization, request)
+        return GoogleDriveStore(user.data_dir / "cloud").public_status()
+
+    @router.put("/gdrive/credentials")
+    async def gdrive_save_credentials(
+        body: GDriveCredentialsBody,
+        request: Request,
+        authorization: str | None = Header(default=None),
+    ) -> dict[str, Any]:
+        user = _require_user(authorization, request)
+        store = GoogleDriveStore(user.data_dir / "cloud")
+        try:
+            return store.save_credentials(**body.model_dump())
+        except GoogleDriveError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @router.post("/gdrive/oauth/start")
+    async def gdrive_oauth_start(
+        body: GDriveStartBody,
+        request: Request,
+        authorization: str | None = Header(default=None),
+    ) -> dict[str, Any]:
+        user = _require_user(authorization, request)
+        store = GoogleDriveStore(user.data_dir / "cloud")
+        try:
+            return store.start_oauth_flow(body.redirect_uri)
+        except GoogleDriveError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @router.post("/gdrive/oauth/exchange")
+    async def gdrive_oauth_exchange(
+        body: GDriveExchangeBody,
+        request: Request,
+        authorization: str | None = Header(default=None),
+    ) -> dict[str, Any]:
+        user = _require_user(authorization, request)
+        store = GoogleDriveStore(user.data_dir / "cloud")
+        try:
+            return await asyncio.to_thread(
+                store.exchange_code,
+                code=body.code,
+                state=body.state,
+                redirect_uri=body.redirect_uri,
+            )
+        except GoogleDriveError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @router.post("/gdrive/disconnect")
+    async def gdrive_disconnect(
+        request: Request,
+        authorization: str | None = Header(default=None),
+    ) -> dict[str, Any]:
+        user = _require_user(authorization, request)
+        return GoogleDriveStore(user.data_dir / "cloud").disconnect()
+
+    @router.get("/gdrive/quota")
+    async def gdrive_quota(
+        request: Request,
+        authorization: str | None = Header(default=None),
+    ) -> dict[str, Any]:
+        user = _require_user(authorization, request)
+        store = GoogleDriveStore(user.data_dir / "cloud")
+        try:
+            return await asyncio.to_thread(store.refresh_quota)
+        except GoogleDriveError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @router.put("/gdrive/settings")
+    async def gdrive_update_settings(
+        body: GDriveSettingsBody,
+        request: Request,
+        authorization: str | None = Header(default=None),
+    ) -> dict[str, Any]:
+        user = _require_user(authorization, request)
+        return GoogleDriveStore(user.data_dir / "cloud").update_settings(
+            auto_clean_local=body.auto_clean_local
+        )
+
+    @router.post("/gdrive/sync")
+    async def gdrive_sync(
+        request: Request,
+        authorization: str | None = Header(default=None),
+    ) -> dict[str, Any]:
+        user = _require_user(authorization, request)
+        store = GoogleDriveStore(user.data_dir / "cloud")
+        try:
+            return await asyncio.to_thread(store.sync_and_free_local, user.data_dir)
+        except GoogleDriveError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @router.get("/gdrive/models")
+    async def gdrive_models(
+        request: Request,
+        authorization: str | None = Header(default=None),
+    ) -> dict[str, Any]:
+        user = _require_user(authorization, request)
+        store = GoogleDriveStore(user.data_dir / "cloud")
+        local_list = await asyncio.to_thread(store.list_local_gguf, user.data_dir / "models")
+        try:
+            cloud_list = await asyncio.to_thread(store.list_cloud_models)
+        except GoogleDriveError:
+            cloud_list = []
+        return {"local": local_list, "cloud": cloud_list}
+
+    @router.post("/gdrive/models/offload")
+    async def gdrive_offload_model(
+        body: GDriveOffloadBody,
+        request: Request,
+        authorization: str | None = Header(default=None),
+    ) -> dict[str, Any]:
+        user = _require_user(authorization, request)
+        store = GoogleDriveStore(user.data_dir / "cloud")
+        try:
+            return await asyncio.to_thread(store.upload_file, Path(body.local_path), to_models=True)
+        except GoogleDriveError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @router.post("/gdrive/models/download")
+    async def gdrive_download_model(
+        body: GDriveDownloadBody,
+        request: Request,
+        authorization: str | None = Header(default=None),
+    ) -> dict[str, Any]:
+        user = _require_user(authorization, request)
+        store = GoogleDriveStore(user.data_dir / "cloud")
+        try:
+            return await asyncio.to_thread(
+                store.download_model, body.file_id, user.data_dir / "models", body.filename
+            )
+        except GoogleDriveError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     return router

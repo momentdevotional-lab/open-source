@@ -1,6 +1,7 @@
 import {
   Bot,
   CheckCircle2,
+  Cloud,
   Cpu,
   Globe,
   KeyRound,
@@ -27,9 +28,10 @@ import {
 } from "../dontcare-api";
 import { DRAGON } from "../avatars";
 import { LiveScreenCanvas } from "./LiveScreenCanvas";
+import { GoogleDriveTab } from "./GoogleDriveTab";
 import { setThemeSetting, useThemeSetting } from "../theme";
 
-type SettingsTabId = "accounts" | "roles" | "performance" | "mascot";
+type SettingsTabId = "accounts" | "roles" | "performance" | "cloud" | "mascot";
 
 const ROLE_ICONS: Record<WorkflowRoleId, typeof Bot> = {
   chat: Bot,
@@ -220,6 +222,7 @@ export const DontCareSettingsTabs = memo(function DontCareSettingsTabs({
     { id: "accounts", label: "Connected Accounts & API Keys", icon: KeyRound },
     { id: "roles", label: "5-Role Workflow Router", icon: Workflow },
     { id: "performance", label: "Linux Agent & Performance", icon: Cpu },
+    { id: "cloud", label: "Cloud Storage", icon: Cloud },
     { id: "mascot", label: "Mascot & Appearance", icon: Palette },
   ];
 
@@ -587,6 +590,8 @@ export const DontCareSettingsTabs = memo(function DontCareSettingsTabs({
           </div>
         </div>
       )}
+
+      {tab === "cloud" && <GoogleDriveTab onToast={notify} />}
 
       {tab === "mascot" && (
         <div className="rounded-2xl border border-border bg-surface p-5">

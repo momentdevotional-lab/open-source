@@ -165,6 +165,12 @@ fun SettingsScreen(
                 .padding(padding)
                 .verticalScroll(rememberScrollState()),
         ) {
+            DontCareWorkflowCard(
+                onProvidersClick = onProvidersClick,
+                onModelsClick = onModelsClick,
+                onHandsClick = onHandsClick,
+            )
+
             Spacer(Modifier.height(8.dp))
 
             // -- The model (Muse: the plan card) --

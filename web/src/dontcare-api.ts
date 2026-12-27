@@ -124,6 +124,30 @@ export interface ScreenStreamConfig {
   require_approval_for_shell: boolean;
 }
 
+export interface GDriveStatus {
+  configured: boolean;
+  client_id: string;
+  client_secret_masked: string;
+  redirect_uri: string;
+  scope: string;
+  connected: boolean;
+  account_email: string;
+  root_folder_name: string;
+  root_folder_id: string;
+  models_folder_id: string;
+  auto_clean_local: boolean;
+  quota: { limit_bytes: number; used_bytes: number; available_bytes: number };
+  last_sync_at: number;
+  last_sync_uploaded: number;
+  last_sync_freed_bytes: number;
+  pending_state: boolean;
+}
+
+export interface GDriveModelsResponse {
+  local: Array<{ name: string; path: string; size_bytes: number }>;
+  cloud: Array<{ id: string; name: string; size_bytes: number; modified_time: string }>;
+}
+
 export interface NvidiaModelEntry {
   id: string;
   label: string;
@@ -333,6 +357,63 @@ export const dontCareApi = {
     dcFetch<ScreenStreamConfig>("/api/screen/config", {
       method: "PUT",
       body: JSON.stringify(updates),
+    }),
+
+
+  // Google Drive Cloud Storage Sync & .gguf Model Vault
+  gdriveStatus: () => dcFetch<GDriveStatus>("/api/gdrive/status"),
+
+  gdriveSaveCredentials: (payload: {
+    client_id?: string;
+    client_secret?: string;
+    redirect_uri?: string;
+    credentials_json?: string;
+  }) =>
+    dcFetch<GDriveStatus>("/api/gdrive/credentials", {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    }),
+
+  gdriveStartOAuth: (redirect_uri?: string) =>
+    dcFetch<{ auth_url: string; state: string; redirect_uri: string; scope: string }>(
+      "/api/gdrive/oauth/start",
+      { method: "POST", body: JSON.stringify(redirect_uri ? { redirect_uri } : {}) },
+    ),
+
+  gdriveExchangeCode: (code: string, state = "", redirect_uri?: string) =>
+    dcFetch<GDriveStatus>("/api/gdrive/oauth/exchange", {
+      method: "POST",
+      body: JSON.stringify({ code, state, redirect_uri }),
+    }),
+
+  gdriveDisconnect: () => dcFetch<GDriveStatus>("/api/gdrive/disconnect", { method: "POST" }),
+
+  gdriveUpdateSettings: (auto_clean_local: boolean) =>
+    dcFetch<GDriveStatus>("/api/gdrive/settings", {
+      method: "PUT",
+      body: JSON.stringify({ auto_clean_local }),
+    }),
+
+  gdriveSync: () =>
+    dcFetch<{
+      uploaded_count: number;
+      deleted_count: number;
+      freed_bytes: number;
+      synced_at: number;
+    }>("/api/gdrive/sync", { method: "POST" }),
+
+  gdriveModels: () => dcFetch<GDriveModelsResponse>("/api/gdrive/models"),
+
+  gdriveOffloadModel: (local_path: string) =>
+    dcFetch<{ id: string; name: string; size: number; verified: boolean }>(
+      "/api/gdrive/models/offload",
+      { method: "POST", body: JSON.stringify({ local_path }) },
+    ),
+
+  gdriveDownloadModel: (file_id: string, filename: string) =>
+    dcFetch<{ name: string; path: string; size_bytes: number }>("/api/gdrive/models/download", {
+      method: "POST",
+      body: JSON.stringify({ file_id, filename }),
     }),
 
   // NVIDIA orchestration

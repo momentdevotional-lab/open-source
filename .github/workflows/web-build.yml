@@ -1,0 +1,46 @@
+name: Build Web Console into Static Bundle
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "web/**"
+      - ".github/workflows/web-build.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-web:
+    name: Build web/dist -> dontcare/server/static
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install and build web frontend
+        working-directory: web
+        run: |
+          npm ci || npm install
+          npm run build
+
+      - name: Copy built bundle into dontcare/server/static
+        run: |
+          rm -rf dontcare/server/static/assets
+          cp -r web/dist/* dontcare/server/static/
+
+      - name: Commit updated static bundle
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add dontcare/server/static
+          git diff --cached --quiet || git commit -m "chore: rebuild dontcare/server/static from web/"
+          git push
